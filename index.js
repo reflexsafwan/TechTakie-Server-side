@@ -61,24 +61,42 @@ async function run() {
         })
         .send({ success: true });
     });
-    // Logout
-    // app.get("/logout", async (req, res) => {
-    //   try {
-    //     res
-    //       .clearCookie("token", {
-    //         maxAge: 0,
-    //         secure: process.env.NODE_ENV === "production",
-    //         sameSite: process.env.NODE_ENV === "production" ? "none" : "strict",
-    //       })
-    //       .send({ success: true });
-    //   } catch (err) {
-    //     res.status(500).send(err);
-    //   }
-    // });
+    // Logout;
+    app.get("/logout", async (req, res) => {
+      try {
+        res
+          .clearCookie("token", {
+            maxAge: 0,
+            secure: process.env.NODE_ENV === "production",
+            sameSite: process.env.NODE_ENV === "production" ? "none" : "strict",
+          })
+          .send({ success: true });
+      } catch (err) {
+        res.status(500).send(err);
+      }
+    });
 
     // save or update user info in db
     app.post("/add-User", async (req, res) => {
       const userData = req.body;
+
+      userData.created_at = new Date().toISOString();
+      userData.last_loggedIn = new Date().toISOString();
+      const query = {
+        email: userData?.email,
+      };
+      const alreadyExists = await userCollection.findOne(query);
+      console.log("User already exists: ", !!alreadyExists);
+      if (!!alreadyExists) {
+        console.log("Updating user data......");
+        const result = await userCollection.updateOne(query, {
+          $set: { last_loggedIn: new Date().toISOString() },
+        });
+        return res.send(result);
+      }
+
+      console.log("Creating user data......");
+
       const result = await userCollection.insertOne(userData);
       res.send(result);
     });
