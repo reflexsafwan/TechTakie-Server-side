@@ -77,10 +77,7 @@ async function run() {
       }
     });
 
-    // products data api
-
-    // Assuming you already have productsCollection (from MongoClient):
-    // const productsCollection = client.db("YourDB").collection("products");
+    // to dave  products data in the data base
 
     app.post("/products", async (req, res) => {
       const productData = req.body;
@@ -94,6 +91,25 @@ async function run() {
         // Insert into MongoDB
         const result = await productsCollection.insertOne(productData);
         res.send(result);
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
+   
+
+    // GET /products/user?email=user@email.com
+    app.get("/products/user", async (req, res) => {
+      try {
+        const email = req.query.email;
+        if (!email) {
+          return res.status(400).send({ message: "Email is required." });
+        }
+        // Find products by ownerEmail
+        const products = await productsCollection
+          .find({ ownerEmail: email })
+          .sort({ timestamp: -1 }) // Latest first
+          .toArray();
+        res.send(products);
       } catch (err) {
         res.status(500).send({ message: err.message });
       }
