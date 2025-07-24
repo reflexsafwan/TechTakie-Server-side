@@ -115,7 +115,7 @@ async function run() {
     });
 
     // get products using id
-    app.get("/products/:id",verifyToken, async (req, res) => {
+    app.get("/products/:id", verifyToken, async (req, res) => {
       try {
         const id = req.params.id;
         const product = await productsCollection.findOne({
@@ -150,6 +150,24 @@ async function run() {
       }
     });
 
+    // PATCH /products/:id
+    app.patch("/products/:id", async (req, res) => {
+      try {
+        const id = req.params.id;
+        const updateData = req.body;
+
+        const result = await productsCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: updateData }
+        );
+        if (result.matchedCount === 0) {
+          return res.status(404).send({ message: "Product not found." });
+        }
+        res.send({ success: true, message: "Product updated." });
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
 
     // save or update user info in db
     app.post("/add-User", async (req, res) => {
