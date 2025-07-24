@@ -129,6 +129,28 @@ async function run() {
       }
     });
 
+    const { ObjectId } = require("mongodb");
+
+    // DELETE /products/:id
+    app.delete("/products/:id", async (req, res) => {
+      try {
+        const id = req.params.id;
+        if (!ObjectId.isValid(id)) {
+          return res.status(400).send({ message: "Invalid product id." });
+        }
+        const result = await productsCollection.deleteOne({
+          _id: new ObjectId(id),
+        });
+        if (result.deletedCount === 0) {
+          return res.status(404).send({ message: "Product not found." });
+        }
+        res.send({ success: true, message: "Product deleted." });
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
+
+
     // save or update user info in db
     app.post("/add-User", async (req, res) => {
       const userData = req.body;
