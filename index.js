@@ -3,7 +3,7 @@ const express = require("express");
 const cors = require("cors");
 const cookieParser = require("cookie-parser");
 const jwt = require("jsonwebtoken");
-const { MongoClient, ServerApiVersion } = require("mongodb");
+const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 
 const port = process.env.PORT || 3000;
 const app = express();
@@ -95,7 +95,6 @@ async function run() {
         res.status(500).send({ message: err.message });
       }
     });
-   
 
     // GET /products/user?email=user@email.com
     app.get("/products/user", async (req, res) => {
@@ -110,6 +109,21 @@ async function run() {
           .sort({ timestamp: -1 }) // Latest first
           .toArray();
         res.send(products);
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
+
+    // get products using id
+    app.get("/products/:id",verifyToken, async (req, res) => {
+      try {
+        const id = req.params.id;
+        const product = await productsCollection.findOne({
+          _id: new ObjectId(id),
+        });
+        if (!product)
+          return res.status(404).send({ message: "Product not found." });
+        res.send(product);
       } catch (err) {
         res.status(500).send({ message: err.message });
       }
