@@ -46,6 +46,7 @@ async function run() {
   const db = client.db("TechieTakeDB");
   const userCollection = db.collection("users");
   const productsCollection = db.collection("products");
+
   try {
     // Generate jwt token
     app.post("/jwt", async (req, res) => {
@@ -73,6 +74,28 @@ async function run() {
           .send({ success: true });
       } catch (err) {
         res.status(500).send(err);
+      }
+    });
+
+    // products data api
+
+    // Assuming you already have productsCollection (from MongoClient):
+    // const productsCollection = client.db("YourDB").collection("products");
+
+    app.post("/products", async (req, res) => {
+      const productData = req.body;
+
+      // Add server-side timestamp and defaults (frontend already sends them, but safer to enforce)
+      productData.timestamp = productData.timestamp || new Date().toISOString();
+      productData.status = productData.status || "pending";
+      productData.upvotes = 0;
+      productData.upvotedUsers = [];
+      try {
+        // Insert into MongoDB
+        const result = await productsCollection.insertOne(productData);
+        res.send(result);
+      } catch (err) {
+        res.status(500).send({ message: err.message });
       }
     });
 
