@@ -40,6 +40,13 @@ const requireAdmin = (req, res, next) => {
   }
   next();
 };
+// modarator middleware
+const requireModerator = (req, res, next) => {
+  if (req.user?.role === "moderator" || req.user?.role === "admin") {
+    return next();
+  }
+  return res.status(403).send({ message: "forbidden: moderator only" });
+};
 
 // Create a MongoClient with a MongoClientOptions object to set the Stable API version
 const client = new MongoClient(process.env.MONGODB_URI, {
@@ -194,6 +201,19 @@ async function run() {
       }
     });
 
+    // Get all products pending review
+app.get("/products/review-queue", verifyToken, requireModerator, async (req, res) => {
+  try {
+    const pending = await productsCollection
+      .find({ status: "pending" })
+      .sort({ timestamp: -1 })
+      .toArray();
+    res.send(pending);
+  } catch (err) {
+    res.status(500).send({ message: err.message });
+  }
+});
+
     // save or update user info in db
     app.post("/add-User", async (req, res) => {
       const userData = req.body;
@@ -230,25 +250,30 @@ async function run() {
     });
 
     // PATCH /users/role/:id
-    app.patch("/users/role/:id",verifyToken, requireAdmin, async (req, res) => {
-      try {
-        const id = req.params.id;
-        const { role } = req.body;
-        if (!["user", "moderator", "admin"].includes(role)) {
-          return res.status(400).send({ message: "Invalid role" });
+    app.patch(
+      "/users/role/:id",
+      verifyToken,
+      requireAdmin,
+      async (req, res) => {
+        try {
+          const id = req.params.id;
+          const { role } = req.body;
+          if (!["user", "moderator", "admin"].includes(role)) {
+            return res.status(400).send({ message: "Invalid role" });
+          }
+          const result = await userCollection.updateOne(
+            { _id: new ObjectId(id) },
+            { $set: { role } }
+          );
+          if (result.matchedCount === 0) {
+            return res.status(404).send({ message: "User not found." });
+          }
+          res.send({ success: true, message: "Role updated." });
+        } catch (err) {
+          res.status(500).send({ message: err.message });
         }
-        const result = await userCollection.updateOne(
-          { _id: new ObjectId(id) },
-          { $set: { role } }
-        );
-        if (result.matchedCount === 0) {
-          return res.status(404).send({ message: "User not found." });
-        }
-        res.send({ success: true, message: "Role updated." });
-      } catch (err) {
-        res.status(500).send({ message: err.message });
       }
-    });
+    );
 
     // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
