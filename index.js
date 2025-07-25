@@ -202,17 +202,40 @@ async function run() {
     });
 
     // Get all products pending review
-app.get("/products/review-queue", verifyToken, requireModerator, async (req, res) => {
-  try {
-    const pending = await productsCollection
-      .find({ status: "pending" })
-      .sort({ timestamp: -1 })
-      .toArray();
-    res.send(pending);
-  } catch (err) {
-    res.status(500).send({ message: err.message });
-  }
-});
+    app.get(
+      "/products/review-queue",
+      verifyToken,
+      requireModerator,
+      async (req, res) => {
+        try {
+          const pending = await productsCollection
+            .find({ status: "pending" })
+            .sort({ timestamp: -1 })
+            .toArray();
+          res.send(pending);
+        } catch (err) {
+          res.status(500).send({ message: err.message });
+        }
+      }
+    );
+
+    // Get all products pending review
+    app.get(
+      "/products/review-queue",
+      verifyToken,
+      requireModerator,
+      async (req, res) => {
+        try {
+          const pending = await productsCollection
+            .find({ status: "pending" })
+            .sort({ timestamp: -1 })
+            .toArray();
+          res.send(pending);
+        } catch (err) {
+          res.status(500).send({ message: err.message });
+        }
+      }
+    );
 
     // save or update user info in db
     app.post("/add-User", async (req, res) => {
