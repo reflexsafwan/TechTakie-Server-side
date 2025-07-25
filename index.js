@@ -193,6 +193,17 @@ async function run() {
       const result = await userCollection.insertOne(userData);
       res.send(result);
     });
+
+    // GET /users
+    app.get("/users", async (req, res) => {
+      try {
+        const users = await userCollection.find().toArray();
+        res.send(users);
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
+
     // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
     console.log(
