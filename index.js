@@ -204,6 +204,27 @@ async function run() {
       }
     });
 
+    // PATCH /users/role/:id
+    app.patch("/users/role/:id", async (req, res) => {
+      try {
+        const id = req.params.id;
+        const { role } = req.body;
+        if (!["user", "moderator", "admin"].includes(role)) {
+          return res.status(400).send({ message: "Invalid role" });
+        }
+        const result = await userCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: { role } }
+        );
+        if (result.matchedCount === 0) {
+          return res.status(404).send({ message: "User not found." });
+        }
+        res.send({ success: true, message: "Role updated." });
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
+
     // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
     console.log(
