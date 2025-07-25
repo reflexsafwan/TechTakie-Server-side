@@ -19,14 +19,16 @@ app.use(express.json());
 app.use(cookieParser());
 
 const verifyToken = async (req, res, next) => {
+  console.log("verifyToken called");
   const token = req.cookies?.token;
 
   if (!token) {
+    console.log("No token");
     return res.status(401).send({ message: "unauthorized access" });
   }
   jwt.verify(token, process.env.ACCESS_TOKEN_SECRET, (err, decoded) => {
     if (err) {
-      console.log(err);
+      console.log("JWT error:", err);
       return res.status(401).send({ message: "unauthorized access" });
     }
     req.user = decoded;
@@ -42,9 +44,11 @@ const requireAdmin = (req, res, next) => {
 };
 // modarator middleware
 const requireModerator = (req, res, next) => {
+  console.log("requireModerator called. Role:", req.user?.role);
   if (req.user?.role === "moderator" || req.user?.role === "admin") {
     return next();
   }
+  console.log("Forbidden. Role:", req.user?.role);
   return res.status(403).send({ message: "forbidden: moderator only" });
 };
 
@@ -207,6 +211,26 @@ async function run() {
       verifyToken,
       requireModerator,
       async (req, res) => {
+        console.log("review-queue route handler called!");
+        try {
+          const pending = await productsCollection
+            .find({ status: "pending" })
+            .sort({ timestamp: -1 })
+            .toArray();
+          res.send(pending);
+        } catch (err) {
+          console.error("Error in review-queue:", err);
+          res.status(500).send({ message: err.message });
+        }
+      }
+    );
+
+    // Get all products pending review
+    app.get(
+      "/pendig-products/review-queue",
+      verifyToken,
+      requireModerator,
+      async (req, res) => {
         try {
           const pending = await productsCollection
             .find({ status: "pending" })
@@ -219,18 +243,26 @@ async function run() {
       }
     );
 
-    // Get all products pending review
-    app.get(
-      "/products/review-queue",
+    // Accept/Reject
+    app.patch(
+      "/products/review/:id",
       verifyToken,
       requireModerator,
       async (req, res) => {
         try {
-          const pending = await productsCollection
-            .find({ status: "pending" })
-            .sort({ timestamp: -1 })
-            .toArray();
-          res.send(pending);
+          const id = req.params.id;
+          const { status } = req.body;
+          if (!["accepted", "rejected"].includes(status)) {
+            return res.status(400).send({ message: "Invalid status" });
+          }
+          const result = await productsCollection.updateOne(
+            { _id: new ObjectId(id) },
+            { $set: { status } }
+          );
+          if (result.matchedCount === 0) {
+            return res.status(404).send({ message: "Product not found." });
+          }
+          res.send({ success: true, message: `Product ${status}` });
         } catch (err) {
           res.status(500).send({ message: err.message });
         }
