@@ -33,6 +33,13 @@ const verifyToken = async (req, res, next) => {
     next();
   });
 };
+// admin middleware
+const requireAdmin = (req, res, next) => {
+  if (req.user?.role !== "admin") {
+    return res.status(403).send({ message: "forbidden: admin only" });
+  }
+  next();
+};
 
 // Create a MongoClient with a MongoClientOptions object to set the Stable API version
 const client = new MongoClient(process.env.MONGODB_URI, {
@@ -49,9 +56,26 @@ async function run() {
 
   try {
     // Generate jwt token
+    // app.post("/jwt", async (req, res) => {
+    //   const email = req.body;
+    //   const token = jwt.sign(email, process.env.ACCESS_TOKEN_SECRET, {
+    //     expiresIn: "365d",
+    //   });
+    //   res
+    //     .cookie("token", token, {
+    //       httpOnly: true,
+    //       secure: process.env.NODE_ENV === "production",
+    //       sameSite: process.env.NODE_ENV === "production" ? "none" : "strict",
+    //     })
+    //     .send({ success: true });
+    // });
+
     app.post("/jwt", async (req, res) => {
-      const email = req.body;
-      const token = jwt.sign(email, process.env.ACCESS_TOKEN_SECRET, {
+      const { email } = req.body;
+      // fetch the user to get the role from DB
+      const user = await userCollection.findOne({ email });
+      const role = user?.role || "user"; // fallback if user not found
+      const token = jwt.sign({ email, role }, process.env.ACCESS_TOKEN_SECRET, {
         expiresIn: "365d",
       });
       res
@@ -62,6 +86,7 @@ async function run() {
         })
         .send({ success: true });
     });
+
     // Logout;
     app.get("/logout", async (req, res) => {
       try {
@@ -205,7 +230,7 @@ async function run() {
     });
 
     // PATCH /users/role/:id
-    app.patch("/users/role/:id", async (req, res) => {
+    app.patch("/users/role/:id",verifyToken, requireAdmin, async (req, res) => {
       try {
         const id = req.params.id;
         const { role } = req.body;
