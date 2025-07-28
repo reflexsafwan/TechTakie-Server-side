@@ -582,22 +582,24 @@ async function run() {
     );
     // GET /coupons/active
     app.get("/coupons/active", async (req, res) => {
-      const now = new Date();
       try {
+        const now = new Date();
+        // Show only non-expired and not over usage limit
         const coupons = await couponsCollection
           .find({
             expiresAt: { $gte: now },
-            usageLimit: { $gt: 0 },
-            used: { $lt: "$usageLimit" }, // or just used: { $lt: usageLimit } if you track usage
+            $expr: { $lt: ["$used", "$usageLimit"] },
           })
           .project({ code: 1, discount: 1, expiresAt: 1, description: 1 })
+          .sort({ expiresAt: 1 })
           .toArray();
         res.send(coupons);
       } catch (err) {
         res.status(500).send({ message: err.message });
       }
     });
-// statistics page
+
+    // statistics page
 
     app.get(
       "/admin/statistics",
