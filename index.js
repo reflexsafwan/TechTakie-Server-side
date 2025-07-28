@@ -597,6 +597,74 @@ async function run() {
         res.status(500).send({ message: err.message });
       }
     });
+// statistics page
+
+    app.get(
+      "/admin/statistics",
+      verifyToken,
+      requireAdmin,
+      async (req, res) => {
+        try {
+          // Get pie chart breakdown: count of products by status
+          const pie = await productsCollection
+            .aggregate([
+              {
+                $group: {
+                  _id: "$status",
+                  count: { $sum: 1 },
+                },
+              },
+            ])
+            .toArray();
+
+          // All other stats in one go using $facet
+          const agg = await productsCollection
+            .aggregate([
+              {
+                $facet: {
+                  totalProducts: [{ $count: "count" }],
+                  featured: [
+                    { $match: { status: "featured" } },
+                    { $count: "count" },
+                  ],
+                  pending: [
+                    { $match: { status: "pending" } },
+                    { $count: "count" },
+                  ],
+                  reported: [
+                    {
+                      $match: {
+                        reports: { $exists: true, $not: { $size: 0 } },
+                      },
+                    },
+                    { $count: "count" },
+                  ],
+                  totalUpvotes: [
+                    { $group: { _id: null, total: { $sum: "$upvotes" } } },
+                  ],
+                },
+              },
+            ])
+            .toArray();
+
+          const users = await userCollection.estimatedDocumentCount();
+          const reviews = await reviewsCollection.estimatedDocumentCount();
+
+          res.send({
+            users,
+            totalProducts: agg[0].totalProducts[0]?.count || 0,
+            featured: agg[0].featured[0]?.count || 0,
+            pending: agg[0].pending[0]?.count || 0,
+            reported: agg[0].reported[0]?.count || 0,
+            totalUpvotes: agg[0].totalUpvotes[0]?.total || 0,
+            reviews,
+            productPie: pie, // [{_id: "featured", count: 5}, ...]
+          });
+        } catch (err) {
+          res.status(500).send({ message: err.message });
+        }
+      }
+    );
 
     // save or update user info in db
     app.post("/add-User", async (req, res) => {
