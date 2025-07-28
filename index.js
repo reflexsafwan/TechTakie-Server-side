@@ -4,7 +4,8 @@ const cors = require("cors");
 const cookieParser = require("cookie-parser");
 const jwt = require("jsonwebtoken");
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
-
+const Stripe = require("stripe");
+const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
 const port = process.env.PORT || 3000;
 const app = express();
 // middleware
@@ -64,6 +65,8 @@ async function run() {
   const db = client.db("TechieTakeDB");
   const userCollection = db.collection("users");
   const productsCollection = db.collection("products");
+  const couponsCollection = db.collection("coupons");
+  const reviewsCollection = db.collection("reviews");
 
   try {
     // Generate jwt token
@@ -225,6 +228,39 @@ async function run() {
       }
     );
 
+    // ATCH /products/featured/:id (Moderator/Admin only)
+
+    app.patch(
+      "/products/featured/:id",
+      verifyToken, // JWT required
+      requireModerator, // Only moderator/admin can access
+      async (req, res) => {
+        const id = req.params.id;
+        const { featured } = req.body; // expects: { featured: true/false }
+
+        if (!ObjectId.isValid(id)) {
+          return res.status(400).send({ message: "Invalid product id." });
+        }
+
+        // Set status to "featured" if featured=true, else set to "accepted"
+        const status = featured ? "featured" : "accepted";
+
+        try {
+          const result = await productsCollection.updateOne(
+            { _id: new ObjectId(id) },
+            { $set: { status } }
+          );
+          if (result.matchedCount === 0) {
+            return res.status(404).send({ message: "Product not found." });
+          }
+          res.send({ success: true, message: `Product marked as ${status}` });
+        } catch (err) {
+          console.error("Error in PATCH /products/featured/:id", err);
+          res.status(500).send({ message: err.message });
+        }
+      }
+    );
+
     // Get all products pending review
     app.get(
       "/pendig-products/review-queue",
@@ -242,6 +278,20 @@ async function run() {
         }
       }
     );
+
+    // GET /products/featured
+    app.get("/featured-products", async (req, res) => {
+      try {
+        const products = await productsCollection
+          .find({ status: "featured" })
+          .sort({ timestamp: -1 })
+          .limit(4)
+          .toArray();
+        res.send(products);
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
 
     // Accept/Reject
     app.patch(
@@ -269,6 +319,285 @@ async function run() {
       }
     );
 
+    // upvote api
+
+    app.post("/products/upvote", verifyToken, async (req, res) => {
+      try {
+        const { productId } = req.body;
+        const userEmail = req.user.email;
+
+        if (!ObjectId.isValid(productId)) {
+          return res.status(400).send({ message: "Invalid product id." });
+        }
+
+        // Find the product first
+        const product = await productsCollection.findOne({
+          _id: new ObjectId(productId),
+        });
+
+        if (!product) {
+          return res.status(404).send({ message: "Product not found." });
+        }
+
+        // Prevent owner from upvoting
+        if (product.ownerEmail === userEmail) {
+          return res
+            .status(400)
+            .send({ message: "You cannot upvote your own product." });
+        }
+
+        // Prevent duplicate upvotes
+        if (product.upvotedUsers && product.upvotedUsers.includes(userEmail)) {
+          return res
+            .status(400)
+            .send({ message: "You already upvoted this product." });
+        }
+
+        // Update the product: increment upvotes, add user to upvotedUsers
+        const result = await productsCollection.updateOne(
+          { _id: new ObjectId(productId) },
+          {
+            $inc: { upvotes: 1 },
+            $push: { upvotedUsers: userEmail },
+          }
+        );
+
+        if (result.modifiedCount === 0) {
+          return res.status(500).send({ message: "Upvote failed." });
+        }
+
+        res.send({
+          success: true,
+          message: "Upvoted!",
+          upvotes: (product.upvotes || 0) + 1,
+        });
+      } catch (err) {
+        console.error("Error in POST /products/upvote:", err);
+        res.status(500).send({ message: err.message });
+      }
+    });
+
+    // GET /products/trending
+    app.get("/trending-products/trending", async (req, res) => {
+      try {
+        const trending = await productsCollection
+          .find({ status: { $in: ["featured", "accepted"] } }) // only accepted/featured show as trending
+          .sort({ upvotes: -1, timestamp: -1 }) // most upvoted, then newest
+          .limit(6) // show top 6 trending products
+          .toArray();
+        res.send(trending);
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
+
+    app.get(
+      "/products/reported",
+      verifyToken,
+      requireModerator,
+      async (req, res) => {
+        try {
+          const reported = await productsCollection
+            .find({ reports: { $exists: true, $not: { $size: 0 } } })
+            .sort({ timestamp: -1 })
+            .toArray();
+          res.send(reported);
+        } catch (err) {
+          res.status(500).send({ message: err.message });
+        }
+      }
+    );
+
+    // POST /products/report/:id
+    app.post("/products/report/:id", verifyToken, async (req, res) => {
+      const id = req.params.id;
+      const { reason } = req.body; // e.g. { reason: "Spam" }
+      const email = req.user.email;
+
+      if (!ObjectId.isValid(id)) {
+        return res.status(400).send({ message: "Invalid product id." });
+      }
+
+      // Prevent duplicate report by same user
+      const product = await productsCollection.findOne({
+        _id: new ObjectId(id),
+      });
+      if (product?.reports?.find((r) => r.email === email)) {
+        return res
+          .status(400)
+          .send({ message: "You already reported this product." });
+      }
+
+      await productsCollection.updateOne(
+        { _id: new ObjectId(id) },
+        {
+          $push: { reports: { email, reason, date: new Date().toISOString() } },
+        }
+      );
+      res.send({ success: true, message: "Product reported." });
+    });
+
+    // GET /products/reported
+    app.get(
+      "/reported-products",
+      verifyToken,
+      requireModerator,
+      async (req, res) => {
+        try {
+          const reported = await productsCollection
+            .find({ reports: { $exists: true, $not: { $size: 0 } } })
+            .sort({ timestamp: -1 })
+            .toArray();
+          res.send(reported);
+        } catch (err) {
+          res.status(500).send({ message: err.message });
+        }
+      }
+    );
+
+    // PATCH /products/clear-reports/:id
+    app.patch(
+      "/products/clear-reports/:id",
+      verifyToken,
+      requireModerator,
+      async (req, res) => {
+        const id = req.params.id;
+        if (!ObjectId.isValid(id)) {
+          return res.status(400).send({ message: "Invalid product id." });
+        }
+        await productsCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: { reports: [] } }
+        );
+        res.send({ success: true, message: "Reports cleared." });
+      }
+    );
+
+    app.post("/reviews", verifyToken, async (req, res) => {
+      const { productId, description, rating } = req.body;
+      if (!productId || !description || !rating) {
+        return res.status(400).send({ message: "Missing review info." });
+      }
+
+      // Get reviewer details from JWT/user context (set by verifyToken)
+      const { email, name, photoURL } = req.user;
+      const review = {
+        productId,
+        reviewerEmail: email,
+        reviewerName: name,
+        reviewerPhoto: photoURL,
+        description,
+        rating: Number(rating),
+        createdAt: new Date(),
+      };
+
+      try {
+        await reviewsCollection.insertOne(review);
+        res.send({ success: true, message: "Review submitted!" });
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
+
+    app.get("/reviews/:productId", async (req, res) => {
+      const productId = req.params.productId;
+      try {
+        const reviews = await reviewsCollection
+          .find({ productId })
+          .sort({ createdAt: -1 })
+          .toArray();
+        res.send(reviews);
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
+
+    // GET /coupons
+    app.get("/coupons", verifyToken, requireModerator, async (req, res) => {
+      try {
+        const coupons = await couponsCollection
+          .find()
+          .sort({ expiresAt: -1 })
+          .toArray();
+        res.send(coupons);
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
+
+    // POST /coupons
+    app.post("/coupons", verifyToken, requireModerator, async (req, res) => {
+      const { code, discount, expiresAt, usageLimit } = req.body;
+      if (!code || !discount || !expiresAt || !usageLimit) {
+        return res.status(400).send({ message: "All fields are required." });
+      }
+      const exists = await couponsCollection.findOne({ code });
+      if (exists)
+        return res.status(400).send({ message: "Code already exists." });
+      await couponsCollection.insertOne({
+        code,
+        discount,
+        expiresAt: new Date(expiresAt),
+        usageLimit,
+        used: 0,
+      });
+      res.send({ success: true });
+    });
+
+    // DELETE /coupons/:id
+    app.delete(
+      "/coupons/:id",
+      verifyToken,
+      requireModerator,
+      async (req, res) => {
+        const id = req.params.id;
+        await couponsCollection.deleteOne({ _id: new ObjectId(id) });
+        res.send({ success: true });
+      }
+    );
+    // PATCH /coupons/:id
+    app.patch(
+      "/coupons/:id",
+      verifyToken,
+      requireModerator,
+      async (req, res) => {
+        const id = req.params.id;
+        const { code, discount, expiresAt, usageLimit } = req.body;
+        if (!code || !discount || !expiresAt || !usageLimit) {
+          return res.status(400).send({ message: "All fields are required." });
+        }
+        await couponsCollection.updateOne(
+          { _id: new ObjectId(id) },
+          {
+            $set: {
+              code,
+              discount,
+              expiresAt: new Date(expiresAt),
+              usageLimit,
+            },
+          }
+        );
+        res.send({ success: true });
+      }
+    );
+    // GET /coupons/active
+    app.get("/coupons/active", async (req, res) => {
+      const now = new Date();
+      try {
+        const coupons = await couponsCollection
+          .find({
+            expiresAt: { $gte: now },
+            usageLimit: { $gt: 0 },
+            used: { $lt: "$usageLimit" }, // or just used: { $lt: usageLimit } if you track usage
+          })
+          .project({ code: 1, discount: 1, expiresAt: 1, description: 1 })
+          .toArray();
+        res.send(coupons);
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
+
     // save or update user info in db
     app.post("/add-User", async (req, res) => {
       const userData = req.body;
@@ -294,6 +623,40 @@ async function run() {
       res.send(result);
     });
 
+    // stripe payment
+
+    const MEMBERSHIP_PRICE_ID = "price_1RoqM9F09OrXVQspNzNSFmE3"; // Use your Stripe test Price ID
+
+    app.post("/create-membership-session", verifyToken, async (req, res) => {
+      const user = req.user;
+      try {
+        const session = await stripe.checkout.sessions.create({
+          payment_method_types: ["card"],
+          mode: "subscription",
+          line_items: [{ price: MEMBERSHIP_PRICE_ID, quantity: 1 }],
+          customer_email: user.email,
+          success_url:
+            "http://localhost:5173/dashboard/my-profile?success=true",
+          cancel_url: "http://localhost:5173/dashboard/my-profile",
+          metadata: { userId: user.email },
+        });
+        res.send({ url: session.url });
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
+
+    //  Get Current User (for subscription status)
+    app.get("/me", verifyToken, async (req, res) => {
+      try {
+        const email = req.user.email;
+        const user = await userCollection.findOne({ email });
+        if (!user) return res.status(404).send({ message: "User not found." });
+        res.send(user);
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
     // GET /users
     app.get("/users", async (req, res) => {
       try {
