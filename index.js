@@ -10,7 +10,11 @@ const port = process.env.PORT || 3000;
 const app = express();
 // middleware
 const corsOptions = {
-  origin: ["http://localhost:5173", "http://localhost:5174"],
+  origin: [
+    "http://localhost:5173",
+    "http://localhost:5174",
+    "https://tachietake.web.app",
+  ],
   credentials: true,
   optionSuccessStatus: 200,
 };
@@ -134,7 +138,7 @@ async function run() {
         res.status(500).send({ message: err.message });
       }
     });
-    
+
     // GET /accepted-products?page=1&limit=9&search=query
     app.get("/accepted-products", async (req, res) => {
       const page = parseInt(req.query.page) || 1;
@@ -711,12 +715,9 @@ async function run() {
       };
       const alreadyExists = await userCollection.findOne(query);
       console.log("User already exists: ", !!alreadyExists);
-      if (!!alreadyExists) {
-        console.log("Updating user data......");
-        const result = await userCollection.updateOne(query, {
-          $set: { last_loggedIn: new Date().toISOString() },
-        });
-        return res.send(result);
+
+      if (alreadyExists) {
+        res.status(400).send({ message: "already exists" });
       }
 
       console.log("Creating user data......");
@@ -752,6 +753,7 @@ async function run() {
     app.get("/me", verifyToken, async (req, res) => {
       try {
         const email = req.user.email;
+        console.log(email);
         const user = await userCollection.findOne({ email });
         if (!user) return res.status(404).send({ message: "User not found." });
         res.send(user);
@@ -796,10 +798,10 @@ async function run() {
     );
 
     // Send a ping to confirm a successful connection
-    await client.db("admin").command({ ping: 1 });
-    console.log(
-      "Pinged your deployment. You successfully connected to MongoDB!"
-    );
+    // await client.db("admin").command({ ping: 1 });
+    // console.log(
+    //   "Pinged your deployment. You successfully connected to MongoDB!"
+    // );
   } finally {
     // Ensures that the client will close when you finish/error
   }
