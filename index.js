@@ -134,6 +134,38 @@ async function run() {
         res.status(500).send({ message: err.message });
       }
     });
+    
+    // GET /accepted-products?page=1&limit=9&search=query
+    app.get("/accepted-products", async (req, res) => {
+      const page = parseInt(req.query.page) || 1;
+      const limit = parseInt(req.query.limit) || 9;
+      const search = req.query.search?.trim().toLowerCase() || "";
+
+      const query = { status: "accepted" };
+      if (search) {
+        query.$or = [
+          { name: { $regex: search, $options: "i" } },
+          { tags: { $elemMatch: { $regex: search, $options: "i" } } },
+          { description: { $regex: search, $options: "i" } },
+        ];
+      }
+
+      const total = await productsCollection.countDocuments(query);
+
+      const products = await productsCollection
+        .find(query)
+        .sort({ timestamp: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .toArray();
+
+      res.send({
+        products,
+        total,
+        page,
+        pages: Math.ceil(total / limit),
+      });
+    });
 
     // GET /products/user?email=user@email.com
     app.get("/products/user", async (req, res) => {
