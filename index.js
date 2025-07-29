@@ -705,25 +705,61 @@ async function run() {
     );
 
     // save or update user info in db
-    app.post("/add-User", async (req, res) => {
-      const userData = req.body;
+    // app.post("/add-User", async (req, res) => {
+    //   const userData = req.body;
 
-      userData.created_at = new Date().toISOString();
-      userData.last_loggedIn = new Date().toISOString();
-      const query = {
-        email: userData?.email,
-      };
-      const alreadyExists = await userCollection.findOne(query);
-      console.log("User already exists: ", !!alreadyExists);
+    //   userData.created_at = new Date().toISOString();
+    //   userData.last_loggedIn = new Date().toISOString();
+    //   const query = {
+    //     email: userData?.email,
+    //   };
+    //   const alreadyExists = await userCollection.findOne(query);
+    //   console.log("User already exists: ", !!alreadyExists);
 
-      if (alreadyExists) {
-        res.status(400).send({ message: "already exists" });
+    //   if (alreadyExists) {
+    //     return res.status(400).send({ message: "already exists" });
+    //   }
+
+    //   console.log("Creating user data......");
+
+    //   const result = await userCollection.insertOne(userData);
+    //   res.send(result);
+    // });
+
+    // POST /add-user
+    app.post("/add-user", async (req, res) => {
+      try {
+        const userData = req.body;
+        if (!userData?.email) {
+          return res.status(400).send({ message: "Email is required." });
+        }
+
+        userData.last_loggedIn = new Date().toISOString();
+        userData.created_at = userData.created_at || new Date().toISOString();
+
+        const query = { email: userData.email };
+        const existingUser = await userCollection.findOne(query);
+
+        if (existingUser) {
+          // Update last_loggedIn and any other fields you wish to keep in sync
+          const update = {
+            $set: {
+              last_loggedIn: new Date().toISOString(),
+              name: userData.name,
+              photoURL: userData.photoURL,
+              // Add more fields if you wish to keep them updated
+            },
+          };
+          await userCollection.updateOne(query, update);
+          return res.send({ updated: true, message: "User updated." });
+        } else {
+          // Create new user
+          const result = await userCollection.insertOne(userData);
+          return res.send({ created: true, insertedId: result.insertedId });
+        }
+      } catch (err) {
+        res.status(500).send({ message: err.message });
       }
-
-      console.log("Creating user data......");
-
-      const result = await userCollection.insertOne(userData);
-      res.send(result);
     });
 
     // stripe payment
